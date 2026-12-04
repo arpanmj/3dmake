@@ -1,0 +1,62 @@
+[project]
+name = "ai-architect"
+version = "0.1.0"
+description = "AI Architect - Local-first AI-assisted architectural desktop application"
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "AI Architect Team" },
+]
+keywords = [
+    "architecture",
+    "cad",
+    "ai",
+    "freecad",
+    "constraint-solving",
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Architects",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Architecture",
+    "Topic :: Scientific/Engineering :: CAD",
+]
+dependencies = [
+    "PySide6>=6.5.0",
+    "ortools>=9.8.0",
+    "shapely>=2.0.0",
+    "pydantic>=2.0.0",
+    "pytest>=7.0.0",
+    "ezdxf>=1.1.0",
+    "reportlab>=4.0.0",
+    "keyring>=24.0.0",
+    "psutil>=5.9.0",
+]
+
+[project.license]
+text = "MIT"
+
+[project.optional-dependencies]
+dev = [
+    "pytest-cov>=4.0.0",
+    "pytest-asyncio>=0.21.0",
+    "pytest-mock>=3.10.0",
+    "hypothesis>=6.80.0",
+    "mutmut>=2.4.0",
+    "ruff>=0.1.0",
+    "mypy>=1.0.0",
+    "pre-commit>=3.0.0",
+]
+visualization = [
+    "pyvista>=0.42.0",
+    "pyvistaqt>=0.11.0",
+]
+packaging = [
+    "pyinstaller>=6.0.0",
+]

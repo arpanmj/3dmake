@@ -1,0 +1,575 @@
+AI Architect - User Guide
+==========================
+
+A local-first, AI-assisted architectural desktop application for building design.
+
+----------------------------------------
+TERMINAL-ONLY MODE (No GUI Required)
+----------------------------------------
+
+**All core AI features work without any GUI.** Run entirely in terminal:
+
+```bash
+cd /home/host/ai_arc
+source venv/bin/activate
+python -c "
+from ai_architect.requirements.extractor import MockRequirementExtractor
+from ai_architect.ai.mock import MockAIProvider
+from ai_architect.ai.proposal import ProposalGenerator, ProposalRequest
+from ai_architect.ai.mock import MockAIProvider
+from ai_architect.requirements.manager import RequirementsManager
+from ai_architect.requirements.validator import RequirementsValidator
+from ai_architect.core.cas import CASManager
+from ai_architect.core.entities import CAS, BuildingEntity, FloorEntity, RoomEntity, Rectangle2D, Point2D, generate_id
+from ai_architect.config.constants import PRECISION_UNIT_MM
+from ai_architect.planning.solver import create_solver
+from ai_architect.planning.models import PlanningProblem, RoomSpec, Rectangle2D, build_planning_problem_from_cas
+from ai_architect.planning.geometry_reconstructor import create_geometry_pipeline
+from ai_architect.planning.circulation import build_circulation_graph_from_cgs
+from ai_architect.core.hashing import hash_cas, hash_cgs, verify_cas_cgs_consistency
+
+# 1. Extract requirements from natural language
+extractor = MockRequirementExtractor()
+result = extractor.extract('I want a 3 bedroom house with 2 bathrooms, kitchen, living room. Plot 15x10m, modern style, south facing, budget \$200k, Kathmandu Nepal.')
+print(f'Extracted {len(result.requirement_set.rooms)} rooms:')
+for r in result.requirement_set.rooms:
+    print(f'  - {r.room_type}: {r.min_area_mm2/1e6:.1f}m² min')
+
+# 2. Generate floor plan with OR-Tools CP-SAT solver
+cas_manager = CASManager()
+cas = cas_manager.create_new_project('Test House')
+building = CASManager().create_new_project('Test').project  # simplified
+# ... build CAS with rooms ...
+problem = build_planning_problem_from_cas(cas)
+solver = create_solver(timeout_seconds=30)
+result = solver.solve(problem)
+print(f'Solver: {result.status}, Rooms placed: {len(result.best_solution.rooms)}')
+
+# 3. Generate AI architectural proposal
+provider = MockAIProvider()
+generator = ProposalGenerator(provider=provider)
+request = ProposalRequest(
+    revision_id='test',
+    natural_language='3 bed 2 bath house',
+    requirements=result.requirement_set.entities,
+    cas=None,
+    preferred_style='modern'
+)
+proposal = generator.generate_proposal(request)
+print(f'Proposal: {proposal.title}')
+print(f'Confidence: {proposal.confidence}')
+
+# 4. Validate with regulatory rules (Nepal NBC, KTM bylaws)
+from ai_architect.regulatory.checker import create_regulatory_checker
+checker = create_regulatory_checker()
+report = checker.check_compliance(cas, 'NP-KTM')
+print(f'Compliance: {\"PASS\" if report.is_compliant() else \"FAIL\"}')
+
+print('✅ All core AI features work in terminal without GUI!')
+"
+
+# Quick one-liner for requirement extraction:
+python -c "
+from ai_architect.requirements.extractor import MockRequirementExtractor
+extractor = MockRequirementExtractor()
+result = extractor.extract('I want a 3 bed 2 bath house with kitchen and living room')
+for r in result.requirement_set.rooms:
+    print(f'{r.room_type}: {r.min_area_mm2/1e6:.1f}m² min')
+"
+
+# Generate proposal:
+python -c "
+from ai_architect.ai.mock import MockAIProvider
+from ai_architect.ai.proposal import ProposalGenerator, ProposalRequest
+provider = MockAIProvider()
+gen = ProposalGenerator(provider)
+print('Provider:', provider.provider_name, provider.model_name)
+"
+```
+
+**No GUI needed for:**
+- Natural language → structured requirements extraction
+- AI architectural proposal generation
+- Floor plan constraint solving (OR-Tools CP-SAT)
+- Geometry reconstruction & validation
+- Regulatory compliance checking (Nepal NBC, KTM bylaws)
+- Requirement validation & capability checking
+- Drawing export (PDF/DXF) - headless
+- FreeCAD model generation (headless with FreeCAD installed)
+
+**GUI only needed for:**
+- Interactive 2D/3D editing
+- Visual floor plan review
+- Manual room/wall editing
+- Real-time 3D visualization
+
+----------------------------------------
+QUICK START
+----------------------------------------
+
+1. INSTALLATION
+   ```bash
+   # Clone or download the project
+   cd ai_architect
+
+   # Create virtual environment
+   python3 -m venv venv
+   source venv/bin/activate  # Linux/macOS
+   # venv\Scripts\activate   # Windows
+
+   # Install dependencies
+   pip install -e .
+   # Or with all optional dependencies:
+   pip install -e ".[dev,visualization,packaging]"
+   ```
+
+2. LAUNCH
+   ```bash
+   python -m ai_architect
+   # Or from source:
+   python src/ai_architect/__main__.py
+   ```
+
+3. FIRST RUN
+   - The app opens with an empty project dashboard
+   - Click "New Project" to start designing
+   - Enter project name and location to save
+
+----------------------------------------
+WORKFLOW 1: ARCHITECTURAL PLANNING
+----------------------------------------
+
+Step 1: Enter Requirements
+--------------------------
+1. Open the "Requirements" panel (left dock)
+2. Click "Add Plot" - define plot size, orientation, setbacks
+3. Click "Add Building" - set floors, building type, style
+3. Click "Add Floor" - define floor level, height
+4. Click "Add Room" - specify room type, minimum area, dimensions
+5. Repeat for all rooms needed
+
+Alternative: Use AI Assistant
+-----------------------------
+1. Open "AI Assistant" panel (right dock)
+2. Type natural language description:
+   "I want a single-story house with 3 bedrooms, 2 bathrooms, 
+   a kitchen, and a living room. The plot is 15m x 10m. 
+   Modern style with large windows. South-facing for sunlight.
+   Budget $200,000. Located in Kathmandu, Nepal."
+4. Click "Extract Requirements" - AI structures your input
+5. Review and adjust extracted requirements
+
+Step 2: Generate Floor Plan
+---------------------------
+1. Click "Generate Floor Plan" (Ctrl+G) or use Tools menu
+2. The OR-Tools CP-SAT solver automatically arranges rooms:
+   - Respects room sizes and adjacencies
+   - Fits within plot boundaries
+   - Optimizes for compact layout
+4. Review the generated floor plan in the 2D editor
+
+Step 3: Review & Validate
+-------------------------
+1. Open "Validation" panel (bottom dock)
+2. Click "Validate" - runs comprehensive checks:
+   - Room dimensions meet requirements
+   - No room overlaps
+   - Circulation paths connected
+   - Building code compliance (Nepal NBC, KTM bylaws)
+   - Room accessibility
+3. Review errors/warnings - fix any critical issues
+
+Step 4: Approve Revision
+------------------------
+1. Open "Revisions" panel (bottom dock)
+2. Select the current revision
+3. Click "Approve" - makes revision immutable
+4. Revision becomes part of permanent history
+
+----------------------------------------
+WORKFLOW 2: DETAILED DEVELOPMENT
+----------------------------------------
+
+Step 1: Manual Editing (2D Editor)
+----------------------------------
+- Select rooms/walls by clicking
+- Drag to move rooms
+- Drag edges to resize
+- Right-click for context menu:
+  - Move/Resize room
+  - Add/remove doors/windows
+  - Change wall thickness
+  - Modify materials
+- Undo/Redo: Ctrl+Z / Ctrl+Y
+- Constraint-aware: changes re-solve automatically
+
+2D Editor Controls:
+- Pan: Middle mouse drag / Space + drag
+- Zoom: Mouse wheel / Ctrl+wheel
+- Select: Left click
+- Multi-select: Shift + click
+- Delete: Del key
+
+Step 2: 3D Viewport
+-------------------
+- Automatic sync with 2D editor
+- Camera controls:
+  - Orbit: Left mouse drag
+  - Pan: Middle mouse drag / Shift+drag
+  - Zoom: Mouse wheel
+- View modes: Surface / Wireframe / Points
+- View presets: Top, Front, Right, Isometric
+- Load FCStd files for detailed FreeCAD models
+
+Step 3: Add 3D Assets
+---------------------
+1. Open "Asset Manager" panel (right dock)
+2. Click "Import Asset" - supports .gltf, .glb, .obj, .step, .stp
+3. Place assets in 3D viewport or 2D plan
+4. Adjust position, rotation, scale
+5. Materials automatically applied
+
+Step 4: Materials & Finishes
+----------------------------
+1. Select room/wall/opening
+2. Open "Properties" panel
+3. Set finishes: floor, walls, ceiling, baseboard
+4. Materials sync to 3D viewport and drawings
+
+Step 5: Generate Drawings
+-------------------------
+1. Open "Export Manager" panel
+2. Select drawings:
+   - Floor Plan
+   - Dimensioned Floor Plan
+   - Wall Layout
+   - Reflected Ceiling Plan
+3. Set scale: 1:50, 1:100, 1:200, 1:500
+4. Choose formats: PDF, DXF
+5. Click "Export" - saves to project folder
+
+Step 6: Visualizations
+----------------------
+1. Open "Visualization" panel
+2. Select view type: Exterior, Interior, Aerial, Section
+4. Choose style: Photorealistic, Sketch, Watercolor, Blueprint
+5. Set time of day, season, weather
+5. Click "Generate" - AI creates renderings
+6. View in gallery, export as PNG/JPG
+
+Step 7: FreeCAD Model
+---------------------
+1. Click "Generate FCStd" in Export Manager
+2. Opens in FreeCAD with parametric objects:
+   - Walls, slabs, doors, windows
+   - Roofs, stairs (if multi-floor)
+   - Rooms as spaces
+4. Edit parametrically in FreeCAD
+5. Sync changes back to AI Architect
+
+----------------------------------------
+BACKGROUND WORKFLOWS (Automatic)
+----------------------------------------
+
+1. AI Proposal Pipeline
+   - Runs when you request AI proposal
+   - Background thread - UI stays responsive
+
+2. Geometry Pipeline
+   - Runs after solver completes
+   - CAS -> Solver -> CGS -> Validation
+   - Auto-runs after floor plan generation
+
+3. Editing Pipeline
+   - ChangeSet -> Validate -> Apply -> Verify
+   - Undo/Redo history maintained
+
+4. CAD Generation
+   - FCStd generation in background
+   - Auto-verify by reopening in FreeCAD
+   - Only publishes after verification
+
+5. Publication & Recovery
+   - Atomic manifest transactions
+   - Crash recovery for interrupted publishes
+   - Orphaned file cleanup
+
+6. Backup & Restore
+   - Auto-backup every 24 hours (configurable)
+   - Manual backup anytime
+   - Restore with verification
+
+----------------------------------------
+PROJECT MANAGEMENT
+----------------------------------------
+
+Create New Project:
+- File -> New Project (Ctrl+N)
+- Choose save location
+- Enter project name
+
+Open Project:
+- File -> Open Project (Ctrl+O)
+- Select .sqlite project file
+
+Save Project:
+- File -> Save (Ctrl+S) - auto-saves every 5 min
+- File -> Save As - new file
+
+Close Project:
+- File -> Close Project
+- Prompts to save if unsaved changes
+
+Recent Projects:
+- File -> Recent Projects list
+- Quick open from dashboard
+
+----------------------------------------
+AI ASSISTANT USAGE
+----------------------------------------
+
+Provider Setup:
+1. Open Settings (Ctrl+,)
+2. Go to "AI" tab
+3. Select provider: Mock (offline), Mistral, NVIDIA, Local Ollama
+4. Enter API key (stored in OS keyring)
+5. Test connection
+
+Using AI Assistant:
+1. Type in chat box at bottom of AI panel
+2. Press Enter or click Send
+3. Quick actions:
+   - "Generate Proposal" - full architectural proposal
+   - "Visualize" - generates rendering prompts
+   - "Extract Requirements" - from current project
+4. History preserved in chat log
+5. Clear conversation anytime
+
+Privacy:
+- No data sent without your consent
+- API keys stored in OS keyring (never in project files)
+- Request/response hashes logged (not content)
+- Local mock provider for offline use
+- Delete conversation history anytime
+
+----------------------------------------
+KEYBOARD SHORTCUTS
+----------------------------------------
+
+File:        Ctrl+N  New    Ctrl+O  Open    Ctrl+S  Save
+             Ctrl+W  Close  Ctrl+Q  Quit
+
+Edit:        Ctrl+Z  Undo   Ctrl+Y  Redo
+             Ctrl+G  Generate   Ctrl+V  Validate
+             Ctrl+A  Approve    Ctrl+E  Export
+
+Panels:      Ctrl+1  Requirements  Ctrl+2  2D Editor
+             Ctrl+3  3D View       Ctrl+4  AI Assistant
+             Ctrl+5  Validation    Ctrl+6  Revisions
+             Ctrl+7  Jobs          Ctrl+8  Export
+             Ctrl+9  Assets        Ctrl+0  Visualization
+             Ctrl+,  Settings
+
+View:        1=Perspective  2=Top  3=Front  4=Right
+             5=Isometric   W=Wireframe  P=Points
+
+Selection:  Click=Select  Shift+Click=Multi  Del=Delete
+            Drag=Move    Edge Drag=Resize
+
+3D Viewport:
+  Orbit:        Left drag
+  Pan:          Middle drag / Shift+drag
+  Zoom:         Wheel
+  Reset View:   R key
+  View modes:   1=Perspective  2=Top  3=Front  4=Right
+
+----------------------------------------
+SETTINGS (Ctrl+,)
+----------------------------------------
+
+General:
+- Theme: System / Light / Dark
+- Language: en, de, fr, es
+- Auto-save interval (default 5 min)
+- Grid snap size (default 100mm)
+- Show grid (on/off)
+
+Solver:
+- Default timeout (default 30s)
+- Max candidates (default 10)
+- Incremental solving (on/off)
+- Deterministic seed (default 42)
+
+FreeCAD:
+- Executable path (auto-detect)
+- Command timeout (default 60s)
+- Heartbeat interval (30s)
+- Max restarts (default 3)
+- Headless mode (on/off)
+
+Drawing:
+- Default scale (1:50, 1:100, 1:200, 1:500)
+- Line weights (thin/medium/thick/very thick)
+- Font family & size
+
+AI:
+- Default provider (Mock/Mistral/NVIDIA/Ollama)
+- Request timeout (default 60s)
+- Max retries (default 3)
+- Enable logging
+- Redact secrets in logs
+
+Security:
+- Max file size (default 500MB)
+- Allowed import/export extensions
+- Path validation (on/off)
+- Temp directory
+
+Backup:
+- Auto-backup interval (default 24h)
+- Max backups (default 10)
+- Verify on create
+- Compression level (0-9)
+
+----------------------------------------
+PROJECT STRUCTURE
+----------------------------------------
+
+Your project folder contains:
+my_project/
+├── project.sqlite          # SQLite database (all data)
+├── revisions/              # CAS/CGS JSON per revision
+│   ├── rev_abc123/
+│   │   ├── cas.json
+│   │   └── cgs.json
+├── artifacts/              # Published artifacts
+│   ├── cad/                # .fcstd files
+│   ├── drawings/           # .pdf, .dxf files
+│   ├── visualizations/     # .png, .jpg renders
+│   └── manifests/          # Publication manifests
+├── exports/                # Final exports for delivery
+├── backups/                # Timestamped backups
+├── temp/                   # Temporary files (auto-cleaned)
+└── ai_architect_assets/    # Local 3D asset library
+
+----------------------------------------
+SUPPORTED FILE FORMATS
+----------------------------------------
+
+Import:
+- 3D Assets: .gltf, .glb, .obj, .step, .stp, .fbx, .dae
+- CAD: .fcstd (FreeCAD)
+- Images: .png, .jpg, .jpeg, .bmp, .tiff
+
+Export:
+- Drawings: .pdf, .dxf
+- 3D Models: .fcstd (FreeCAD)
+- Visualizations: .png, .jpg
+- Reports: .pdf, .html, .json, .md
+
+----------------------------------------
+REGULATORY COMPLIANCE
+----------------------------------------
+
+Built-in support for:
+- Nepal National Building Code (NBC 101-112)
+- Kathmandu Metropolitan City Bylaws
+- Lalitpur Metropolitan City Bylaws
+- Natural lighting/ventilation (NBC 103)
+- Staircase requirements (NBC 104)
+- Seismic design (NBC 105)
+- Concrete/masonry/steel design (NBC 106-109)
+- Plumbing (NBC 111)
+- Electrical (NBC 112)
+
+Jurisdiction selection in Requirements -> Jurisdiction
+Compliance checked during validation
+Professional review required for structural/seismic rules
+
+----------------------------------------
+TROUBLESHOOTING
+----------------------------------------
+
+App won't start:
+- Check Python 3.10+ installed
+- Run: pip install -e ".[dev]"
+- Check FreeCAD installed: `freecad --version`
+- Try: `QT_QPA_PLATFORM=xcb python -m ai_architect`
+
+FreeCAD won't load:
+- Ensure FreeCAD 0.20+ installed
+- Check FreeCAD path in Settings -> FreeCAD
+- Try headless mode in Settings
+- Check FreeCAD console for errors
+
+Solver fails / no solution:
+- Check room sizes fit in footprint
+- Reduce room count or sizes
+- Increase solver timeout in Settings
+- Verify no conflicting constraints
+
+Drawings not exporting:
+- Check output directory writable
+- Verify reportlab/ezdxf installed
+- Check FreeCAD for FCStd export
+
+AI not working:
+- Check API key in Settings -> AI
+- Verify provider connection
+- Use Mock provider for offline
+- Check internet connection
+
+Performance issues:
+- Reduce solver timeout
+- Limit max candidates
+- Close unused dock panels
+- Increase auto-save interval
+
+----------------------------------------
+KEYBOARD REFERENCE CARD
+----------------------------------------
+
+File:        Ctrl+N  New    Ctrl+O  Open    Ctrl+S  Save
+             Ctrl+W  Close  Ctrl+Q  Quit
+
+Edit:        Ctrl+Z  Undo   Ctrl+Y  Redo
+             Ctrl+G  Generate   Ctrl+V  Validate
+             Ctrl+A  Approve    Ctrl+E  Export
+
+Panels:      Ctrl+1  Requirements  Ctrl+2  2D Editor
+             Ctrl+3  3D View       Ctrl+4  AI Assistant
+             Ctrl+5  Validation    Ctrl+6  Revisions
+             Ctrl+7  Jobs          Ctrl+8  Export
+             Ctrl+9  Assets        Ctrl+0  Visualization
+             Ctrl+,  Settings
+
+View:        1=Perspective  2=Top  3=Front  4=Right
+             5=Isometric   W=Wireframe  P=Points
+
+Selection:  Click=Select  Shift+Click=Multi  Del=Delete
+            Drag=Move    Edge Drag=Resize
+
+3D Viewport:
+  Orbit:        Left drag
+  Pan:          Middle drag / Shift+drag
+  Zoom:         Wheel
+  Reset View:   R key
+  View modes:   1=Perspective  2=Top  3=Front  4=Right
+
+----------------------------------------
+SUPPORT & FEEDBACK
+----------------------------------------
+
+Report Issues:
+- GitHub Issues: https://github.com/ai-architect/ai-architect/issues
+- Include: OS, Python version, steps to reproduce, logs
+
+Feature Requests:
+- GitHub Discussions: https://github.com/ai-architect/ai-architect/discussions
+
+Documentation:
+- Wiki: https://github.com/ai-architect/ai-architect/wiki
+- API Docs: https://ai-architect.readthedocs.io
+
+License: MIT - Free for commercial and personal use
+© 2024 AI Architect Team

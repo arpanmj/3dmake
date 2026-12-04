@@ -1,0 +1,397 @@
+AI Architect - Architecture Overview for AI Agents
+===================================================
+
+This document provides a high-level understanding of the AI Architect codebase
+so that any AI agent can understand the system and add features without
+analyzing the entire codebase.
+
+----------------------------------------
+PROJECT PURPOSE
+----------------------------------------
+AI Architect is a local-first, AI-assisted architectural desktop application.
+It enables users to:
+- Describe buildings in natural language
+- Generate floor plans via constraint solving (OR-Tools CP-SAT)
+- Manually edit 2D/3D designs
+- Generate architectural drawings (PDF/DXF)
+- Create parametric FreeCAD models (FCStd)
+- Produce AI visualizations
+- Validate against building codes (Nepal NBC, KTM bylaws)
+- Manage revisions with full audit trail
+
+Core Philosophy: "AI proposes, OR-Tools solves, geometry verifies, FreeCAD builds, 
+validation checks, user controls every approval"
+
+----------------------------------------
+HIGH-LEVEL ARCHITECTURE
+----------------------------------------
+
+Layered Architecture (bottom-up):
+
+1. FOUNDATION LAYER
+   - config/          : Settings, constants, paths
+   - security/        : Threat model, validators, process isolation
+   - core/            : CAS, CGS, entities, geometry, hashing, serialization
+
+2. DOMAIN LAYER
+   - requirements/    : Requirement models, manager, validator, AI extractor
+   - planning/        : Solver (CP-SAT), geometry reconstruction, circulation
+   - editing/         : Commands, ChangeSets, modes, dependencies, history
+   - validation/      : Engine, rules, reporters, approval
+   - regulatory/      : Rules, Nepal NBC, checker
+   - assets/          : 3D asset manager, validator, provenance
+
+3. EXTERNAL INTEGRATIONS
+   - ai/              : Providers (Mistral, NVIDIA, FLUX, TRELLIS, Mock)
+   - cad/             : FreeCAD adapter, parametric models, sync, verification
+   - drawing/         : Floor plans, schedules, PDF/DXF exporters
+   - visualization/   : Prompts, providers, provenance
+
+4. PERSISTENCE LAYER
+   - persistence/     : Database, repositories, manifest, backup, recovery
+
+5. PRESENTATION LAYER
+   - ui/              : 12-panel PySide6 desktop application
+
+----------------------------------------
+CORE DATA MODELS (CAS/CGS)
+----------------------------------------
+
+CAS (Canonical Architectural Specification) - The Single Source of Truth
+- Immutable once approved
+- Contains: Project, Buildings, Floors, Rooms, Spaces, Walls, Openings, Relationships, Constraints
+- Stable UUIDs for all entities
+- Geometry-defining parameters only (no computed geometry)
+
+CGS (Canonical Geometry Snapshot) - Derived/Computed Geometry
+- Generated from CAS + Solver solution
+- Contains: Room polygons, wall solids/faces, junctions, openings, geometric relationships
+- Entity mappings (CAS ↔ CGS)
+- Geometry hashes + generator fingerprints
+- Independent verification by re-reconstruction
+
+Key Principle: CAS = intent, CGS = computed geometry. Never trust AI output as geometry.
+
+----------------------------------------
+KEY MODULES & RESPONSIBILITIES
+----------------------------------------
+
+ai_architect.core
+├── entities.py      # All CAS/CGS entity definitions (Pydantic models)
+├── cas.py           # CASManager: create, validate, serialize, hash, diff
+├── cgs.py           # CGSManager: create, validate, reconstruct, verify
+├── geometry.py      # Shapely-based ops: validation, wall gen, openings, circulation
+├── hashing.py       # SHA-256 canonical hashing (deterministic JSON)
+├── serialization.py # Canonical JSON (sorted keys, no whitespace)
+├── validation.py    # Core validation primitives, base rule classes
+└── cas.py / cgs.py  # Aggregate managers
+
+ai_architect.requirements
+├── models.py        # RequirementSet, params for all requirement types
+├── manager.py       # RequirementsManager: CRUD, validation, capability report
+├── validator.py     # RequirementsValidator: vs CAS, CGS, capabilities
+├── extractor.py     # AIRequirementExtractor + MockRequirementExtractor
+└── models.py        # RequirementFactory for creating from natural language
+
+ai_architect.planning
+├── models.py        # PlanningProblem, RoomSpec, Rectangle2D, build_from_cas
+├── solver.py        # ArchitecturalSolver (OR-Tools CP-SAT)
+├── geometry_reconstructor.py # GeometryPipeline: CAS+solver->CGS
+├── circulation.py   # CirculationGraph, reachability, disconnected rooms
+
+ai_architect.editing
+├── commands.py      # 10 command types: Move/Resize Room/Wall/Opening, etc.
+├── changeset.py     # ChangeSet: atomic commands, validate/apply/revert
+├── modes.py         # EditMode: PINNED/SUGGESTED/VALIDATE_ONLY/REDESIGN
+├── dependency.py    # DependencyGraph, impact analysis, conflicts, ordering
+├── history.py       # EditHistory (undo/redo), DraftManager (checkpoints)
+
+ai_architect.validation
+├── engine.py        # ValidationEngine, ValidationReport, scopes
+├── rules.py         # RuleRegistry, 15+ builtin rules, severity levels
+├── reporters.py     # Text/JSON/HTML/Markdown reports, approval recommendations
+├── approval.py      # ApprovalManager, policies, waivers, auditor
+
+ai_architect.persistence
+├── database.py      # SQLite schema, migrations, WAL mode, locking, OCC
+├── repository.py    # Repositories for all entity types
+├── manifest.py      # PublicationManifest, ArtifactGenerator, Pipeline
+├── backup.py        # BackupManager, RestoreManager, RecoveryManager
+
+ai_architect.cad
+├── adapter.py       # FreeCADProcess (JSON-RPC subprocess), FreeCADAdapter
+├── models.py        # FCObject hierarchy: Building, Floor, Wall, Door, Window, etc.
+├── sync.py          # CASCADSync: detect conflicts, proposals, user approval
+├── verification.py  # FCStd verification by reopening, geometry comparison
+
+ai_architect.drawing
+├── engine.py        # DrawingEngine, DrawingSpec, DrawingData, DrawingType
+├── floorplan.py     # FloorPlanDrawer: rooms, walls, openings, labels, dims
+├── schedules.py     # ScheduleGenerator: area, door, window, finish schedules
+├── exporters.py     # PDFExporter (reportlab), DXFExporter (ezdxf)
+├── annotations.py   # Symbols: doors, windows, north arrow, scale bar, revision cloud
+
+ai_architect.visualization
+├── prompts.py       # Build prompts for exterior/interior/concept/material
+├── providers.py     # VisualizationProvider (FLUX, Mistral, SD, Mock)
+├── provenance.py    # VisualizationProvenance, VisualizationTracker
+
+ai_architect.assets
+├── manager.py       # AssetManager: import, validate, place, track instances
+├── validator.py     # Format/geometry/material validation
+├── provenance.py    # AssetProvenance, licensing, attribution, verification
+
+ai_architect.regulatory
+├── rules.py         # RegulatoryRule, RuleSet, RuleRegistry, categories
+├── nepal.py         # NBC 101-112, KTM/Lalitpur bylaws
+├── checker.py       # RegulatoryChecker, ComplianceReport
+
+ai_architect.ai
+├── providers.py     # AIProvider interface, Mistral/NVIDIA/FLUX/TRELLIS/Ollama
+├── privacy.py       # CredentialManager, AIPrivacyManager, consent/retention
+├── proposal.py      # ProposalGenerator, ProposalValidator, ProposalReviewer
+├── mock.py          # MockAIProvider, MockVisionProvider, Mock3DProvider
+
+ai_architect.security
+├── threat_model.py  # STRIDE threats, 18 threats, 10 controls
+├── validators.py    # Path, content, IPC, filename validators
+├── isolation.py     # ProcessIsolator, resource limits, secure temp
+
+ai_architect.ui
+├── main_window.py   # MainWindow: 12 dockable panels, menus, toolbar, statusbar
+├── floorplan_editor.py   # QGraphicsView-based 2D editor
+├── viewport_3d.py        # PyVista/QtInteractor 3D view (with fallback)
+├── properties_panel.py   # Dynamic property editor
+├── requirements_editor.py # Tree-based requirement editor
+├── ai_assistant.py       # Chat UI, provider selection, quick actions
+├── validation_panel.py   # Tree view with filtering, evidence, details
+├── revision_history.py   # Table with actions, context menu, approval
+├── job_manager.py        # QTimer refresh, progress, cancellation
+├── export_manager.py     # Format selection, preview, batch export
+├── settings_dialog.py    # 7 tabs: General, Solver, FreeCAD, Drawing, AI, Security, Backup
+├── ai_assistant.py       # Chat UI, provider selection, quick actions
+├── validation_panel.py   # Tree view with filtering, evidence
+├── revision_history.py   # Table with status, approval actions
+├── job_manager.py        # Background job monitoring
+├── export_manager.py     # Format selection, preview, batch export
+├── settings_dialog.py    # Persistent settings with QSettings
+└── properties_panel.py   # Dynamic property inspector
+
+----------------------------------------
+DATA FLOW: WORKFLOW 1 (PLANNING)
+----------------------------------------
+
+User Input (natural language)
+        │
+        ▼
+RequirementsExtractor (AI) ──► RequirementSet (structured)
+        │
+        ▼
+RequirementsManager + Validator ──► Capability Report
+        │
+        ▼
+PlanningProblem (from CAS) ──► ArchitecturalSolver (OR-Tools CP-SAT)
+        │
+        ▼
+SolverResult (room positions) ──► GeometryReconstructor ──► CGS
+        │
+        ▼
+Independent Verification (reconstruct CAS+solver → compare CGS hashes)
+        │
+        ▼
+Circulation Analysis ──► ValidationEngine (all rules) ──► Report
+        │
+        ▼
+AI Proposal Generation ──► User Review ──► Approve ──► Immutable Revision
+
+----------------------------------------
+DATA FLOW: WORKFLOW 2 (DEVELOPMENT)
+----------------------------------------
+
+Manual Edit (MoveRoomCommand) 
+        │
+        ▼
+ChangeSet (validate → apply → revert) ──► Dependency Analysis
+        │
+        ▼
+Constraint Re-solving (if needed) ──► Geometry Reconstruction ──► CGS
+        │
+        ▼
+Validation ──► Draft Checkpoint ──► User Review ──► Approve ──► Publish
+
+----------------------------------------
+KEY DESIGN PATTERNS
+----------------------------------------
+
+1. Repository Pattern: All data access via Repository classes (testable, swappable)
+2. Command Pattern: Every edit is a Command with execute/revert
+3. ChangeSet: Atomic batch of commands with validation/apply/revert
+3. Observer/Events: Qt signals for cross-panel updates (selectionChanged, etc.)
+4. Worker Threads: QThread for all background work (solver, AI, FreeCAD, export)
+5. Mock Providers: All AI/CAD/visualization have Mock implementations for offline
+5. Canonical Serialization: Deterministic JSON (sorted keys, no whitespace)
+6. Content-Addressable: SHA-256 everywhere for integrity
+7. Provenance Tracking: Every AI output has request/response hashes
+7. Provenance Tracking: Every asset has license/author/source tracking
+8. Immutable Approved Revisions: Never modify approved data
+8. Optimistic Concurrency: Hash-based stale-write rejection
+9. Crash Recovery: Manifest status tracking, temp file cleanup on startup
+
+----------------------------------------
+ADDING A NEW FEATURE - CHECKLIST
+----------------------------------------
+
+□ 1. Define the CAS entity (if new data) in core/entities.py
+□ 2. Add to CASManager/CGSManager if persistence needed
+□ 3. Add to database schema (database.py) + migration
+□ 4. Add Repository methods (repository.py)
+□ 5. Add validation rules (validation/rules.py + engine.py)
+□ 8. Add commands if user-triggered (editing/commands.py)
+□ 8. Add dependency analysis (editing/dependency.py)
+□ 8. Add to ChangeSet workflow (editing/changeset.py)
+□ 8. Add undo/redo support (editing/history.py)
+□ 5. Add AI provider if needed (ai/providers.py + mock.py)
+□ 5. Add visualization provider (visualization/providers.py)
+□ 4. Add drawing primitives (drawing/floorplan.py + annotations.py)
+□ 4. Add exporter if new format (drawing/exporters.py)
+□ 3. Add FreeCAD object type (cad/models.py + adapter.py)
+□ 3. Add verification checks (cad/verification.py)
+□ 2. Add regulatory rules (regulatory/nepal.py or new file)
+□ 1. Add asset type (assets/manager.py + validator.py + provenance.py)
+□ 0. Add UI panel (ui/ + dock widget in main_window.py)
+□ 0. Add keyboard shortcut (main_window.py _setup_actions)
+□ 0. Add menu/toolbar action (main_window.py _setup_menus/_setup_toolbar)
+□ 0. Add setting (config/settings.py + settings_dialog.py)
+□ 0. Add test (tests/unit/ + tests/integration/)
+□ 0. Update documentation (USER_GUIDE.txt, ARCHITECTURE_OVERVIEW.txt)
+
+----------------------------------------
+CRITICAL RULES - NEVER VIOLATE
+----------------------------------------
+
+✗ NEVER modify approved revisions (immutable)
+✗ NEVER bypass validation before applying changes
+✗ NEVER treat AI output as trusted geometry
+✗ NEVER hardcode API credentials
+✗ NEVER skip independent geometry verification
+✗ NEVER use non-deterministic serialization for hashing
+✗ NEVER silently migrate database schemas
+✗ NEVER allow unbounded resource consumption
+✗ NEVER expose credentials in logs or project files
+✗ NEVER allow path traversal in file operations
+✗ NEVER skip FCStd verification on export
+✗ NEVER silently fail background jobs
+
+----------------------------------------
+EXTENSION POINTS FOR AI AGENTS
+----------------------------------------
+
+Want to add a new AI provider?
+→ Implement AIProvider interface in ai/providers.py
+→ Register in ai/providers.py provider_registry
+→ Add mock in ai/mock.py for offline testing
+→ Add credentials in ai/privacy.py CredentialManager
+→ Add UI selector in ui/ai_assistant.py
+
+Want to add a new drawing export format?
+→ Implement BaseExporter in drawing/exporters.py
+→ Add format to DrawingSpec in drawing/engine.py
+→ Add export action in ui/export_manager.py
+→ Add menu action in ui/main_window.py
+
+Want to add a new regulatory jurisdiction?
+→ Create ruleset in regulatory/nepal.py (or new file)
+→ Register in regulatory/checker.py RegulatoryChecker
+→ Add UI for jurisdiction selection in ui/requirements_editor.py
+
+Want to add a new 3D asset format?
+→ Add format to AssetFormat enum in assets/manager.py
+→ Implement validator in assets/validator.py
+→ Add importer in assets/manager.py.import_asset()
+→ Add UI in assets/panel.py
+
+Want to add a new validation rule?
+→ Create ValidationRule subclass in validation/rules.py
+→ Register in validation/rules.py rule_registry
+→ Add to ValidationEngine in engine.py
+→ Add UI in validation/panel.py
+
+----------------------------------------
+TESTING STRATEGY
+----------------------------------------
+
+Unit Tests (tests/unit/):
+- Core entities, geometry, hashing, serialization
+- Requirements models, manager, validator, extractor
+- Planning models, solver, geometry reconstructor, circulation
+- Editing commands, changeset, modes, dependency, history
+- Validation engine, rules, reporters, approval
+- Drawing engine, floorplan, schedules, exporters, annotations
+
+Integration Tests (tests/integration/):
+- Geometry pipeline: CAS → Solver → CGS → Validation
+- Editing pipeline: Command → ChangeSet → Validation → Revert
+- CAD pipeline: CAS → FreeCAD → Verify → Publish
+- Publication pipeline: Artifacts → Manifest → Atomic commit
+- Backup pipeline: Snapshot → Verify → Restore
+
+E2E Tests (test_workflow.py):
+- Complete workflow: NL → Requirements → Solver → CGS → Validation → Approval
+
+Run: python -m pytest tests/ -c /dev/null
+
+----------------------------------------
+PERFORMANCE BASELINES
+----------------------------------------
+
+- App startup: <2s
+- Project load (10MB): <1s
+- Project save: <500ms
+- Solver (7 rooms): <1s
+- Geometry pipeline: <500ms
+- FreeCAD model gen: <10s
+- Drawing generation: <2s
+- Memory: <500MB typical
+- UI responsiveness: <16ms frame time
+
+----------------------------------------
+DEPLOYMENT CHECKLIST
+----------------------------------------
+
+□ pyproject.toml dependencies complete
+□ FreeCAD runtime discovery works
+□ Configuration management (settings.json)
+□ First-launch setup wizard
+□ Credential setup (OS keyring)
+□ Project storage location
+□ Logging configuration
+□ Version information
+□ Installation instructions (README)
+□ Uninstallation instructions
+□ Auto-update mechanism (if applicable)
+
+----------------------------------------
+KEY FILES TO UNDERSTAND FIRST
+----------------------------------------
+
+1. src/ai_architect/__main__.py          # Entry point
+2. src/ai_architect/config/constants.py  # All constants/enums
+3. src/ai_architect/core/entities.py     # All entity definitions
+4. src/ai_architect/core/cas.py          # CAS management
+5. src/ai_architect/core/cgs.py          # CGS management
+5. src/ai_architect/planning/solver.py   # CP-SAT solver
+6. src/ai_architect/editing/commands.py  # All edit commands
+7. src/ai_architect/editing/changeset.py # ChangeSet workflow
+8. src/ai_architect/validation/engine.py # Validation pipeline
+9. src/ai_architect/cad/adapter.py       # FreeCAD IPC
+10. src/ai_architect/ui/main_window.py   # Main application
+11. tests/test_workflow.py               # End-to-end test
+
+----------------------------------------
+CONTACT / SUPPORT
+----------------------------------------
+
+Issues: https://github.com/ai-architect/ai-architect/issues
+Discussions: https://github.com/ai-architect/ai-architect/discussions
+Documentation: https://ai-architect.readthedocs.io
+License: MIT
